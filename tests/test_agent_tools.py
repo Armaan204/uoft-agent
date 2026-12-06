@@ -662,3 +662,200 @@ class TestAgentToolsAdditional:
             result = _get_grade_scenarios({"course_id": 1}, mock_client)
         assert result["final_assessment"] == "final"
         assert result["final_weight_pct"] == 40.0
+
+
+# ── P8: NoneType crash in grade scenarios ────────────────────────────────────
+
+class TestGradeScenariosNoneGuards:
+    def test_null_points_possible_does_not_crash(self):
+        """Canvas can return points_possible: null; must not raise TypeError."""
+        from api.agent.tools import _get_grade_scenarios
+        mock_client = MagicMock()
+        mock_client.get_assignment_groups.return_value = [
+            {"name": "Final Exam", "assignments": [
+                {"id": 1, "points_possible": None},
+                {"id": 2, "points_possible": 100},
+            ]}
+        ]
+        mock_client.get_submissions.return_value = []
+        with patch("api.agent.tools._get_course_weights", return_value={"Final Exam": 50.0}), \
+             patch("api.agent.tools._calc.current_grade", return_value={"weighted_grade": 70.0}), \
+             patch("api.agent.tools._calc.grade_scenarios", return_value={"A": {"status": "needed", "needed": 85.0}}):
+            result = _get_grade_scenarios({"course_id": 100000}, mock_client)
+        assert "error" not in result
+        assert result["final_weight_pct"] == 50.0
+
+    def test_none_weight_value_does_not_crash(self):
+        """A None weight value in the weights dict must not cause sort to crash."""
+        from api.agent.tools import _get_grade_scenarios
+        mock_client = MagicMock()
+        mock_client.get_assignment_groups.return_value = [
+            {"name": "Final Exam", "assignments": [{"id": 1, "points_possible": 100}]},
+            {"name": "Broken", "assignments": [{"id": 2, "points_possible": 50}]},
+        ]
+        mock_client.get_submissions.return_value = []
+        with patch("api.agent.tools._get_course_weights", return_value={"Final Exam": 50.0, "Broken": None}), \
+             patch("api.agent.tools._calc.current_grade", return_value={"weighted_grade": 60.0}), \
+             patch("api.agent.tools._calc.grade_scenarios", return_value={"B": {"status": "needed", "needed": 75.0}}):
+            result = _get_grade_scenarios({"course_id": 100000}, mock_client)
+        assert "error" not in result
+        assert result["final_weight_pct"] == 50.0
+
+
+# ── P7: QuercusAuthError handling ────────────────────────────────────────────
+
+class TestQuercusAuthErrorHandling:
+    def test_execute_tool_catches_quercus_auth_error(self):
+        """QuercusAuthError returns structured reconnect response."""
+        from api.agent.tools import execute_tool
+        from api.integrations.quercus import QuercusAuthError
+        mock_client = MagicMock()
+        with patch("api.agent.tools._HANDLERS", {"get_courses": MagicMock(side_effect=QuercusAuthError("401 expired"))}), \
+             patch("api.agent.tools._USER_ID_TOOLS", {"get_courses"}):
+            result = execute_tool("get_courses", {}, mock_client, user_id="u1")
+        assert result["error"] == "quercus_token_expired"
+        assert result["action"] == "reconnect"
+        assert "q.utoronto.ca" in result["message"]
+
+    def test_generic_exceptions_still_caught(self):
+        """Non-auth exceptions still return a generic error string."""
+        from api.agent.tools import execute_tool
+        mock_client = MagicMock()
+        with patch("api.agent.tools._HANDLERS", {"get_courses": MagicMock(side_effect=RuntimeError("boom"))}), \
+             patch("api.agent.tools._USER_ID_TOOLS", {"get_courses"}):
+            result = execute_tool("get_courses", {}, mock_client, user_id="u1")
+        assert result["error"] == "boom"
+
+
+# ── P9: 0% grade / non-academic course filtering ────────────────────────────
+
+class TestCleanGradeList:
+    def test_zero_grade_no_weight_shows_no_grades_yet(self):
+        """Course with current_grade=0, graded_weight=None → 'No grades yet'."""
+        from api.agent.tools import _clean_grade_list
+        courses = [{"course_name": "Intro CS", "course_code": "CSC108", "current_grade": 0, "graded_weight": None, "letter": "A+"}]
+        result = _clean_grade_list(courses)
+        assert result[0]["letter"] == "No grades yet"
+
+    def test_zero_grade_with_weight_keeps_letter(self):
+        """Course with current_grade=0 but graded_weight=40 keeps its letter."""
+        from api.agent.tools import _clean_grade_list
+        courses = [{"course_name": "Intro CS", "course_code": "CSC108", "current_grade": 0, "graded_weight": 40, "letter": "F"}]
+        result = _clean_grade_list(courses)
+        assert result[0]["letter"] == "F"
+
+    def test_non_academic_courses_filtered(self):
+        """FSG and deferred exam courses are removed."""
+        from api.agent.tools import _clean_grade_list
+        courses = [
+            {"course_name": "Intro CS", "course_code": "CSC108", "current_grade": 85, "graded_weight": 60, "letter": "A"},
+            {"course_name": "FSG for Biology", "course_code": "FSG101", "current_grade": 0, "graded_weight": None, "letter": "N/A"},
+            {"course_name": "Deferred Exam Session", "course_code": "DEF001", "current_grade": 0, "graded_weight": None, "letter": "N/A"},
+        ]
+        result = _clean_grade_list(courses)
+        assert len(result) == 1
+        assert result[0]["course_code"] == "CSC108"
+
+
+# ── P1: Course ID resolution and validation ──────────────────────────────────
+
+class TestCourseIdResolution:
+    def test_resolve_from_course_code_quercus(self):
+        """course_code is resolved to course_id via Quercus course list."""
+        from api.agent.tools import _resolve_course_id
+        mock_client = MagicMock()
+        mock_client._token = "tok"
+        mock_client.get_courses.return_value = [
+            {"id": 348291, "name": "Intro CS", "course_code": "CSCA08H3"},
+        ]
+        result = _resolve_course_id({"course_code": "CSCA08H3"}, mock_client, user_id="u1")
+        assert result == 348291
+
+    def test_resolve_from_course_code_manual(self):
+        """course_code is resolved from manual courses."""
+        from api.agent.tools import _resolve_course_id
+        mock_client = MagicMock()
+        mock_client._token = None
+        with patch("api.agent.tools.list_manual_courses", return_value=[
+            {"id": -1, "course_code": "MAT137Y1"},
+        ]):
+            result = _resolve_course_id({"course_code": "MAT137Y1"}, mock_client, user_id="u1")
+        assert result == -1
+
+    def test_resolve_returns_none_for_unknown_code(self):
+        """Unknown course_code returns None."""
+        from api.agent.tools import _resolve_course_id
+        mock_client = MagicMock()
+        mock_client._token = "tok"
+        mock_client.get_courses.return_value = []
+        result = _resolve_course_id({"course_code": "FAKE999"}, mock_client, user_id="u1")
+        assert result is None
+
+    def test_execute_tool_rejects_small_course_id(self):
+        """Small positive course_id (hallucinated) is rejected with helpful error."""
+        from api.agent.tools import execute_tool
+        mock_client = _make_quercus_client()
+        result = execute_tool("get_current_grade", {"course_id": 3}, mock_client, user_id="u1")
+        assert "error" in result
+        assert "Invalid course_id" in result["error"]
+
+    def test_execute_tool_accepts_valid_6_digit_id(self):
+        """Valid 6-digit Canvas course_id passes validation."""
+        from api.agent.tools import execute_tool
+        mock_client = MagicMock()
+        mock_client._token = "tok"
+        mock_client.get_assignment_groups.return_value = []
+        mock_client.get_submissions.return_value = []
+        with patch("api.agent.tools._get_course_weights", return_value={}), \
+             patch("api.agent.tools._calc.current_grade", return_value={"weighted_grade": 80.0}):
+            result = execute_tool("get_grade_scenarios", {"course_id": 348291, "course_name": "Intro CS"}, mock_client, user_id="u1")
+        assert "Invalid course_id" not in str(result)
+
+    def test_execute_tool_accepts_negative_manual_id(self):
+        """Negative course_id (manual course) passes validation."""
+        from api.agent.tools import execute_tool
+        mock_client = _make_quercus_client()
+        with patch("api.agent.tools.get_manual_course", return_value=None):
+            result = execute_tool("get_grade_scenarios", {"course_id": -1}, mock_client, user_id="u1")
+        assert "Invalid course_id" not in str(result)
+
+    def test_execute_tool_resolves_course_code(self):
+        """course_code without course_id is resolved and dispatch succeeds."""
+        from api.agent.tools import execute_tool
+        mock_client = MagicMock()
+        mock_client._token = "tok"
+        mock_client.get_courses.return_value = [
+            {"id": 461064, "name": "Intro Bio", "course_code": "BIOA01H3"},
+        ]
+        mock_client.get_assignment_groups.return_value = []
+        mock_client.get_submissions.return_value = []
+        with patch("api.agent.tools._get_course_weights", return_value={}), \
+             patch("api.agent.tools._calc.current_grade", return_value={"weighted_grade": 65.0}):
+            result = execute_tool("get_grade_scenarios", {"course_code": "BIOA01H3"}, mock_client, user_id="u1")
+        assert "Could not find" not in str(result)
+
+    def test_execute_tool_errors_when_neither_id_nor_code(self):
+        """Missing both course_id and course_code returns error."""
+        from api.agent.tools import execute_tool
+        mock_client = _make_quercus_client()
+        result = execute_tool("get_current_grade", {}, mock_client, user_id="u1")
+        assert "error" in result
+        assert "course_id or course_code" in result["error"]
+
+
+# ── P3: Graduation error message ─────────────────────────────────────────────
+
+class TestGraduationErrorMessage:
+    def test_unsupported_program_mentions_utsc(self):
+        """Non-UTSC program error mentions UTSC-only support and ACORN."""
+        from api.agent.tools import _check_graduation_progress
+        mock_client = _make_quercus_client()
+        acorn_data = {
+            "programs": [{"programName": "Major Program in Computer Science"}],
+            "courses": [],
+        }
+        with patch("api.agent.tools.load_academic_history", return_value=acorn_data), \
+             patch("api.agent.tools._get_prog_reqs", return_value=None):
+            result = _check_graduation_progress({}, mock_client, user_id="u1")
+        assert "UTSC" in result["error"]
+        assert "acorn.utoronto.ca" in result["error"]

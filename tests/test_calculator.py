@@ -846,3 +846,50 @@ class TestCrossGroupFuzzyMismatchRegression:
         assert by_name["Research Paper"]["pct"] == 87.0
         assert by_name["Course Summary"]["status"] == "graded"
         assert by_name["Course Summary"]["pct"] == 100.0
+
+
+# ── P6: Weight matching safeguard for group_key=None ─────────────────────────
+
+class TestBestAssignmentWeightKeySingleKeywordGuard:
+    """Regression tests for single-keyword cross-match prevention."""
+
+    def test_prelab_does_not_match_long_lab_reports(self):
+        """With group_key=None, 'Pre-labs' must not fuzzy-match 'long lab reports'
+        via the single shared keyword 'lab'."""
+        calc = GradeCalculator()
+        weights_lower = {
+            "long lab reports": 16.0,
+            "short lab reports": 12.0,
+            "midterm": 30.0,
+            "final exam": 42.0,
+        }
+        result = calc._best_assignment_weight_key(
+            "Pre-labs", None, weights_lower, set(),
+        )
+        assert result is None
+
+    def test_strong_overlap_still_matches_without_group_key(self):
+        """'Lab Report' should match 'long lab reports' (2+ keyword overlap)
+        even without a group_key."""
+        calc = GradeCalculator()
+        weights_lower = {
+            "long lab reports": 16.0,
+            "midterm": 30.0,
+        }
+        result = calc._best_assignment_weight_key(
+            "Lab Report", None, weights_lower, set(),
+        )
+        assert result == "long lab reports"
+
+    def test_single_keyword_name_still_matches(self):
+        """A single-keyword assignment like 'Lab' can still match even with
+        only 1 overlap, since len(name_kw) == 1."""
+        calc = GradeCalculator()
+        weights_lower = {
+            "lab reports": 20.0,
+            "final exam": 50.0,
+        }
+        result = calc._best_assignment_weight_key(
+            "Lab", None, weights_lower, set(),
+        )
+        assert result is not None

@@ -193,8 +193,9 @@ def _parse_course_table(block_lines: list[str], term_name: str | None) -> list[d
             or _STATUS_RE.match(stripped)
             or _DEANS_LIST_RE.search(stripped)
             or stripped.startswith("Registration History")
-            or stripped.lower().startswith("this is not an official")
-            or stripped.lower().startswith("complete academic")
+            or "this is not an official" in stripped.lower()
+            or "complete academic" in stripped.lower()
+            or "accurate as of" in stripped.lower()
             or _ENROLLMENT_PERIOD_RE.match(stripped)
             or _STATUS_LINE_RE.match(stripped)
         ):
@@ -213,8 +214,15 @@ def _parse_course_table(block_lines: list[str], term_name: str | None) -> list[d
     if current is not None:
         courses.append(current)
 
+    _TITLE_TRUNCATE = ["Credits Earned", "Complete Academic", "Accurate as of"]
     for c in courses:
         c.pop("_is_transfer", None)
+        title = c.get("title") or ""
+        for pattern in _TITLE_TRUNCATE:
+            idx = title.find(pattern)
+            if idx != -1:
+                title = title[:idx].rstrip()
+        c["title"] = title
 
     return courses
 
@@ -290,6 +298,11 @@ def _parse_first_course_line(tokens: list[str], term_name: str | None) -> dict:
     }
 
 
+_CONTINUATION_SKIP_TOKENS = frozenset(
+    {"credits", "earned", "accurate", "official", "transcript", "academic", "history"}
+)
+
+
 def _handle_continuation(current: dict, tokens: list[str]) -> None:
     """Process a continuation line (indented, no course code at start)."""
     is_transfer = current.get("_is_transfer", False)
@@ -299,6 +312,9 @@ def _handle_continuation(current: dict, tokens: list[str]) -> None:
             if current.get("grade") is None and _TRANSFER_GRADE_RE.match(tok):
                 current["grade"] = tok.upper()
     else:
+        lower_tokens = {t.lower().rstrip(":.") for t in tokens}
+        if lower_tokens & _CONTINUATION_SKIP_TOKENS:
+            return
         current["title"] = (current.get("title") or "") + " " + " ".join(tokens)
 
 

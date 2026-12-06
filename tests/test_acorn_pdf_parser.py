@@ -469,3 +469,54 @@ class TestRealPdfIntegration:
         for t in coop_terms:
             assert t["sessionalGpa"] is None
             assert t["cumulativeGpa"] is None
+
+
+# ── P10: Continuation line filtering and title cleanup ───────────────────────
+
+class TestContinuationLineFiltering:
+    """Tests for _handle_continuation and structural-line skip improvements."""
+
+    def test_continuation_skips_credits_earned_line(self):
+        from api.integrations.acorn_pdf_parser import _handle_continuation
+        current = {"title": "Statistics I"}
+        _handle_continuation(current, ["Credits", "Earned:", "3.00"])
+        assert current["title"] == "Statistics I"
+
+    def test_continuation_skips_accurate_as_of_line(self):
+        from api.integrations.acorn_pdf_parser import _handle_continuation
+        current = {"title": "Calculus I"}
+        _handle_continuation(current, ["Accurate", "as", "of:", "Dec", "1,", "2026"])
+        assert current["title"] == "Calculus I"
+
+    def test_continuation_skips_official_transcript_line(self):
+        from api.integrations.acorn_pdf_parser import _handle_continuation
+        current = {"title": "Intro Psychology"}
+        _handle_continuation(current, ["This", "is", "not", "an", "official", "transcript."])
+        assert current["title"] == "Intro Psychology"
+
+    def test_normal_continuation_still_works(self):
+        from api.integrations.acorn_pdf_parser import _handle_continuation
+        current = {"title": "Introduction to"}
+        _handle_continuation(current, ["Computer", "Science"])
+        assert current["title"] == "Introduction to Computer Science"
+
+    def test_title_post_processing_truncates_credits_earned(self):
+        from api.integrations.acorn_pdf_parser import _parse_course_table
+        lines = [
+            "PSYA01H3  Introduction to Psychology  0.50 80 A-",
+            "   Credits Earned: 3.00",
+        ]
+        courses = _parse_course_table(lines, "2024 Fall")
+        assert len(courses) == 1
+        assert "Credits Earned" not in (courses[0].get("title") or "")
+
+    def test_structural_skip_catches_mid_line_complete_academic(self):
+        """'Complete Academic History' mid-line is now caught by substring check."""
+        from api.integrations.acorn_pdf_parser import _parse_course_table
+        lines = [
+            "CSCA08H3  Introduction to CS  0.50 80 A-",
+            "John Doe Complete Academic History report page 2",
+        ]
+        courses = _parse_course_table(lines, "2024 Fall")
+        assert len(courses) == 1
+        assert "Complete Academic" not in (courses[0].get("title") or "")

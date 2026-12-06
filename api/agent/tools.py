@@ -23,7 +23,7 @@ from api.services.manual_course_service import (
 from api.integrations.grades_cache import get_grade_overrides
 from api.integrations.graduation_service import check_graduation_progress as _check_grad_progress
 from api.integrations.graduation_service import get_program_requirements as _get_prog_reqs
-from api.integrations.quercus import QuercusClient
+from api.integrations.quercus import QuercusClient, QuercusAuthError
 from api.integrations.syllabus import parse_syllabus_weights
 from api.calculator.grades import GradeCalculator
 
@@ -34,6 +34,44 @@ _calc = GradeCalculator()
 
 def _has_token(client: QuercusClient) -> bool:
     return bool(getattr(client, "_token", None))
+
+
+_COURSE_ID_TOOLS = {
+    "get_course_announcements", "get_announcement_detail",
+    "get_course_weights", "get_current_grade", "get_grade_scenarios",
+}
+
+
+def _resolve_course_id(inp: dict, client: QuercusClient, user_id: str | int | None = None) -> int | None:
+    """Resolve course_id from input, using course_code lookup if needed."""
+    course_id = inp.get("course_id")
+    if course_id is not None:
+        return course_id
+
+    course_code = inp.get("course_code")
+    if not course_code:
+        return None
+
+    code_upper = course_code.upper().strip()
+
+    if user_id:
+        try:
+            manual = list_manual_courses(str(user_id))
+            for mc in manual:
+                if (mc.get("course_code") or "").upper().strip() == code_upper:
+                    return mc["id"]
+        except ManualCourseServiceError:
+            pass
+
+    if _has_token(client):
+        try:
+            for c in client.get_courses():
+                if code_upper in (c.get("course_code") or "").upper():
+                    return c["id"]
+        except Exception:
+            pass
+
+    return None
 
 
 def _manual_course_summaries(user_id: str | int) -> list[dict]:
@@ -185,30 +223,34 @@ TOOL_SCHEMAS = [
             "Return up to 10 recent announcements for one specific course as lightweight previews. "
             "Only use this when the user asks about announcements for a particular course "
             "and needs more than just the latest one. Prefer get_all_announcements for "
-            "general or multi-course announcement questions."
+            "general or multi-course announcement questions. "
+            "Provide either course_id (from a prior tool result) or course_code."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "course_id": {"type": "integer", "description": "Canvas course ID"},
+                "course_id": {"type": "integer", "description": "Canvas course ID from a prior tool result"},
+                "course_code": {"type": "string", "description": "Course code (e.g. 'CSCA08H3'). Alternative to course_id."},
                 "course_name": {"type": "string", "description": "Human-readable course name for context"},
             },
-            "required": ["course_id", "course_name"],
+            "required": [],
         },
     },
     {
         "name": "get_announcement_detail",
         "description": (
             "Return the full content for a single announcement. Use only when the user explicitly asks "
-            "to read one announcement in detail."
+            "to read one announcement in detail. "
+            "Provide either course_id (from a prior tool result) or course_code."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "course_id": {"type": "integer", "description": "Canvas course ID"},
+                "course_id": {"type": "integer", "description": "Canvas course ID from a prior tool result"},
+                "course_code": {"type": "string", "description": "Course code (e.g. 'CSCA08H3'). Alternative to course_id."},
                 "announcement_id": {"type": "integer", "description": "Canvas announcement ID"},
             },
-            "required": ["course_id", "announcement_id"],
+            "required": ["announcement_id"],
         },
     },
     {
@@ -216,15 +258,17 @@ TOOL_SCHEMAS = [
         "description": (
             "Fetch the grade breakdown (assessment categories and their percentage "
             "weights) for a course. Uses Canvas group weights when configured; "
-            "falls back to syllabus PDF parsing."
+            "falls back to syllabus PDF parsing. "
+            "Provide either course_id (from a prior tool result) or course_code."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "course_id":   {"type": "integer", "description": "Canvas course ID"},
+                "course_id":   {"type": "integer", "description": "Canvas course ID from a prior tool result"},
+                "course_code": {"type": "string",  "description": "Course code (e.g. 'CSCA08H3'). Alternative to course_id."},
                 "course_name": {"type": "string",  "description": "Human-readable course name for context"},
             },
-            "required": ["course_id", "course_name"],
+            "required": [],
         },
     },
     {
@@ -232,15 +276,17 @@ TOOL_SCHEMAS = [
         "description": (
             "Compute the student's current weighted grade in a course based on "
             "graded submissions so far. Returns overall percentage, UofT letter grade, "
-            "UofT GPA points, and a per-group breakdown."
+            "UofT GPA points, and a per-group breakdown. "
+            "Provide either course_id (from a prior tool result) or course_code."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "course_id":   {"type": "integer", "description": "Canvas course ID"},
+                "course_id":   {"type": "integer", "description": "Canvas course ID from a prior tool result"},
+                "course_code": {"type": "string",  "description": "Course code (e.g. 'CSCA08H3'). Alternative to course_id."},
                 "course_name": {"type": "string",  "description": "Human-readable course name for context"},
             },
-            "required": ["course_id", "course_name"],
+            "required": [],
         },
     },
     {
@@ -248,15 +294,17 @@ TOOL_SCHEMAS = [
         "description": (
             "For a course with an ungraded final assessment, compute what score "
             "the student needs on that assessment to achieve each UofT letter grade "
-            "(A+ through F). Returns a dict of letter → required score."
+            "(A+ through F). Returns a dict of letter → required score. "
+            "Provide either course_id (from a prior tool result) or course_code."
         ),
         "input_schema": {
             "type": "object",
             "properties": {
-                "course_id":   {"type": "integer", "description": "Canvas course ID"},
+                "course_id":   {"type": "integer", "description": "Canvas course ID from a prior tool result"},
+                "course_code": {"type": "string",  "description": "Course code (e.g. 'CSCA08H3'). Alternative to course_id."},
                 "course_name": {"type": "string",  "description": "Human-readable course name for context"},
             },
-            "required": ["course_id", "course_name"],
+            "required": [],
         },
     },
     {
@@ -404,6 +452,25 @@ def _get_academic_history(inp: dict, client: QuercusClient, user_id: str | int |
     return load_academic_history(user_id)
 
 
+_NON_ACADEMIC_RE = re.compile(
+    r"(?:FSG|Facilitated Study Group|Deferred Exam|DEF\b)", re.IGNORECASE
+)
+
+
+def _clean_grade_list(courses: list[dict]) -> list[dict]:
+    """Filter non-academic courses and fix misleading 0%/letter combos."""
+    cleaned = []
+    for c in courses:
+        name = c.get("course_name") or c.get("name") or ""
+        code = c.get("course_code") or ""
+        if _NON_ACADEMIC_RE.search(name) or _NON_ACADEMIC_RE.search(code):
+            continue
+        if c.get("current_grade") == 0 and not c.get("graded_weight"):
+            c["letter"] = "No grades yet"
+        cleaned.append(c)
+    return cleaned
+
+
 def _get_cached_grades(inp: dict, client: QuercusClient, user_id: str | int | None = None) -> dict:
     if user_id is None:
         return {"error": "Cached grades require an authenticated user context"}
@@ -423,6 +490,7 @@ def _get_cached_grades(inp: dict, client: QuercusClient, user_id: str | int | No
 
     manual = _manual_course_summaries(user_id)
     courses += manual
+    courses = _clean_grade_list(courses)
 
     fetched_values = [row.get("fetched_at") for row in (snapshot_rows or []) if row.get("fetched_at")]
     fetched_at = max(fetched_values) if fetched_values else None
@@ -439,7 +507,7 @@ def _get_all_grades(inp: dict, client: QuercusClient, user_id: str | int | None 
 
     if user_id is not None and _has_token(client):
         snapshot = get_grade_snapshot(user_id, client._token)
-        snapshot["courses"] = snapshot.get("courses", []) + manual
+        snapshot["courses"] = _clean_grade_list(snapshot.get("courses", []) + manual)
         return snapshot
 
     if not _has_token(client):
@@ -461,7 +529,7 @@ def _get_all_grades(inp: dict, client: QuercusClient, user_id: str | int | None 
             })
 
     return {
-        "courses": grades + manual,
+        "courses": _clean_grade_list(grades + manual),
         "errors": errors,
     }
 
@@ -666,7 +734,10 @@ def _check_graduation_progress(inp: dict, client: QuercusClient, user_id: str | 
     if requirements is None:
         return {
             "error": f"Could not find calendar requirements for: {program_name}. "
-                     "The program may not be supported yet or the calendar page could not be reached."
+                     "Degree Planner currently supports UTSC programs only. "
+                     "Support for St. George and UTM programs is coming soon. "
+                     "In the meantime, use Degree Explorer on ACORN "
+                     "(acorn.utoronto.ca) for your official degree audit."
         }
 
     return _check_grad_progress(requirements, acorn_data)
@@ -717,7 +788,7 @@ def _get_grade_scenarios(inp: dict, client: QuercusClient, user_id: str | int | 
     weights_lower = {k.lower(): (k, v) for k, v in weights.items()}
     ungraded_groups = []
     for group in groups:
-        scorable = [a for a in group.get("assignments", []) if a.get("points_possible", 0) > 0]
+        scorable = [a for a in group.get("assignments", []) if (a.get("points_possible") or 0) > 0]
         # A group counts as ungraded if it has no assignments posted yet (final
         # exam not yet created) OR has at least one assignment without a score.
         no_assignments_posted = len(scorable) == 0
@@ -744,7 +815,9 @@ def _get_grade_scenarios(inp: dict, client: QuercusClient, user_id: str | int | 
             if candidates:
                 weight_key = candidates[0][1]
         if weight_key:
-            ungraded_groups.append((weights[weight_key], group["name"], weight_key))
+            w = weights[weight_key]
+            if w is not None:
+                ungraded_groups.append((w, group["name"], weight_key))
 
     if not ungraded_groups:
         return {"error": "No ungraded assessments found"}
@@ -799,9 +872,38 @@ def execute_tool(tool_name: str, tool_input: dict, client: QuercusClient, user_i
     handler = _HANDLERS.get(tool_name)
     if handler is None:
         return {"error": f"Unknown tool: {tool_name}"}
+
+    if tool_name in _COURSE_ID_TOOLS:
+        if "course_id" not in tool_input and "course_code" in tool_input:
+            resolved = _resolve_course_id(tool_input, client, user_id)
+            if resolved is None:
+                return {
+                    "error": f"Could not find a course matching code '{tool_input.get('course_code')}'. "
+                             "Call get_courses first to see available courses."
+                }
+            tool_input = {**tool_input, "course_id": resolved}
+
+        course_id = tool_input.get("course_id")
+        if course_id is None:
+            return {"error": "Either course_id or course_code is required."}
+        if isinstance(course_id, int) and course_id > 0 and course_id < 10000:
+            return {
+                "error": f"Invalid course_id {course_id}. Canvas course IDs are typically "
+                         "5-6 digit numbers. Call get_courses or get_cached_grades first "
+                         "to find valid course IDs."
+            }
+
     try:
         if tool_name in _USER_ID_TOOLS:
             return handler(tool_input, client, user_id=user_id)
         return handler(tool_input, client)
+    except QuercusAuthError:
+        return {
+            "error": "quercus_token_expired",
+            "message": "Your Quercus session has expired. Please reconnect by going to "
+                       "Settings or generate a new token at q.utoronto.ca → Account → "
+                       "Settings → New Access Token.",
+            "action": "reconnect",
+        }
     except Exception as exc:
         return {"error": str(exc)}

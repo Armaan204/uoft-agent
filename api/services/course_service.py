@@ -533,7 +533,7 @@ def get_course_scenarios(quercus_token: str, course_id: int | str) -> dict[str, 
     ungraded_groups = []
 
     for group in groups:
-        scorable = [assignment for assignment in group.get("assignments", []) if assignment.get("points_possible", 0) > 0]
+        scorable = [assignment for assignment in group.get("assignments", []) if (assignment.get("points_possible") or 0) > 0]
         no_assignments_posted = len(scorable) == 0
         has_unscored = any(
             sub_by_id.get(assignment["id"]) is None
@@ -562,7 +562,9 @@ def get_course_scenarios(quercus_token: str, course_id: int | str) -> dict[str, 
                 weight_key = candidates[0][1]
 
         if weight_key:
-            ungraded_groups.append((weights[weight_key], group["name"], weight_key))
+            w = weights[weight_key]
+            if w is not None:
+                ungraded_groups.append((w, group["name"], weight_key))
 
     if not ungraded_groups:
         return {

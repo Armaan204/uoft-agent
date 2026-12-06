@@ -672,11 +672,15 @@ class GradeCalculator:
         if fuzzy is None:
             return None
 
+        name_kw = cls._keywords(assignment_name)
+        fuzzy_overlap = len(name_kw & cls._keywords(fuzzy))
+
         if group_key is not None and group_key in available:
-            name_kw = cls._keywords(assignment_name)
-            fuzzy_overlap = len(name_kw & cls._keywords(fuzzy))
             group_overlap = len(name_kw & cls._keywords(group_key))
             if group_overlap >= fuzzy_overlap:
+                return None
+        elif group_key is None:
+            if fuzzy_overlap <= 1 and len(name_kw) > 1:
                 return None
 
         return fuzzy
