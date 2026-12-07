@@ -139,14 +139,42 @@ class TestGetDashboardSnapshot:
 
 
 class TestSaveCourseDetailSnapshot:
-    def test_calls_upsert(self):
+    def test_update_then_insert_when_no_row(self):
         from api.services.grades_snapshot_service import save_course_detail_snapshot
         mock_sb = _mock_supabase()
+        chain = mock_sb.table.return_value
 
         with patch("api.services.grades_snapshot_service.get_supabase_client", return_value=mock_sb):
             save_course_detail_snapshot("u1", 1001, {"course_id": 1001, "grade": {}})
 
-        mock_sb.table.return_value.upsert.assert_called_once()
+        chain.update.assert_called_once()
+        chain.insert.assert_called_once()
+        insert_row = chain.insert.call_args[0][0]
+        assert insert_row["course_name"] == ""
+        assert insert_row["course_id"] == 1001
+
+    def test_update_only_when_row_exists(self):
+        from api.services.grades_snapshot_service import save_course_detail_snapshot
+        mock_sb = _mock_supabase()
+        chain = mock_sb.table.return_value
+        chain.execute.return_value = MagicMock(data=[{"user_id": "u1", "course_id": 1001}])
+
+        with patch("api.services.grades_snapshot_service.get_supabase_client", return_value=mock_sb):
+            save_course_detail_snapshot("u1", 1001, {"course_id": 1001, "grade": {}})
+
+        chain.update.assert_called_once()
+        chain.insert.assert_not_called()
+
+    def test_insert_uses_course_name_from_data(self):
+        from api.services.grades_snapshot_service import save_course_detail_snapshot
+        mock_sb = _mock_supabase()
+        chain = mock_sb.table.return_value
+
+        with patch("api.services.grades_snapshot_service.get_supabase_client", return_value=mock_sb):
+            save_course_detail_snapshot("u1", 1001, {"course_id": 1001, "course_name": "Intro to CS"})
+
+        insert_row = chain.insert.call_args[0][0]
+        assert insert_row["course_name"] == "Intro to CS"
 
     def test_raises_for_blank_user_id(self):
         from api.services.grades_snapshot_service import save_course_detail_snapshot, GradesSnapshotServiceError

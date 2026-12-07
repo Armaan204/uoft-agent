@@ -7,6 +7,11 @@ from __future__ import annotations
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+try:
+    import sentry_sdk as _sentry_sdk
+except ImportError:  # pragma: no cover
+    _sentry_sdk = None  # type: ignore[assignment]
+
 from api.services.auth_service import AuthServiceError, decode_access_token
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -42,6 +47,9 @@ def get_current_user(
             detail="Invalid token payload",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    if _sentry_sdk is not None:
+        _sentry_sdk.set_user({"id": user_id})
 
     return {
         "user_id": user_id,

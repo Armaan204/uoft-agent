@@ -315,6 +315,13 @@ def list_courses(
     token = _resolve_token(x_quercus_token, current_user)
     try:
         return {"courses": list_current_term_courses(token)}
+    except QuercusAuthError as exc:
+        logger.warning("List courses failed: token invalid/expired user_id=%s", current_user.get("user_id"))
+        try:
+            delete_quercus_token(current_user["user_id"])
+        except UserStoreError:
+            pass
+        raise HTTPException(status_code=424, detail="quercus_token_invalid") from exc
     except (CourseServiceError, QuercusError) as exc:
         logger.exception("Failed to list courses")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to load courses") from exc
@@ -712,7 +719,10 @@ def write_course_grade_overrides(
         except GradesSnapshotServiceError as exc:
             logger.warning("Failed to persist grade override snapshot user_id=%s course_id=%s error=%s", user_id, course_id, exc)
         return data
-    except (CourseServiceError, QuercusError, GradesCacheError) as exc:
+    except CourseServiceError as exc:
+        logger.warning("Grade override rejected course_id=%s reason=%s", course_id, exc)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to save grade overrides") from exc
+    except (QuercusError, GradesCacheError) as exc:
         logger.exception("Failed to save grade overrides course_id=%s", course_id)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to save grade overrides") from exc
 

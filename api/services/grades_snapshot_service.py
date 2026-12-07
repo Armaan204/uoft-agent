@@ -148,22 +148,31 @@ def save_course_detail_snapshot(user_id: str | int, course_id: int | str, data: 
 
     cached_at = datetime.now(timezone.utc).isoformat()
     payload = {**data, "_cached_at": cached_at}
+    course_code = data.get("course_code") or data.get("courseCode") or ""
 
     try:
-        (
-            get_supabase_client()
-            .table("grades_snapshot")
-            .upsert(
-                {
-                    "user_id": user_id,
-                    "course_id": int(course_id),
-                    "course_code": data.get("course_code") or data.get("courseCode") or "",
-                    "course_detail_data": payload,
-                },
-                on_conflict="user_id,course_id",
-            )
+        sb = get_supabase_client()
+        result = (
+            sb.table("grades_snapshot")
+            .update({"course_code": course_code, "course_detail_data": payload})
+            .eq("user_id", user_id)
+            .eq("course_id", int(course_id))
             .execute()
         )
+        if not getattr(result, "data", None):
+            (
+                sb.table("grades_snapshot")
+                .insert(
+                    {
+                        "user_id": user_id,
+                        "course_id": int(course_id),
+                        "course_code": course_code,
+                        "course_name": data.get("course_name") or data.get("name") or "",
+                        "course_detail_data": payload,
+                    }
+                )
+                .execute()
+            )
     except (UserStoreError, Exception) as exc:
         raise GradesSnapshotServiceError("Failed to save course detail snapshot") from exc
 
