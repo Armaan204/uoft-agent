@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Lock
 from typing import Any
 
+from api.calculator.grades import GradeCalculator
 from api.services.course_service import get_dashboard_course, list_current_term_courses
 
 _TTL = timedelta(minutes=5)
@@ -40,12 +41,14 @@ def get_grade_snapshot(user_id: str | int, quercus_token: str, force_refresh: bo
     for course in courses:
         try:
             dashboard_course = get_dashboard_course(quercus_token, course, str(user_id))
+            cg = dashboard_course["current_grade"]
             grade_rows.append({
                 "course_id": dashboard_course["id"],
                 "course_name": dashboard_course["name"],
                 "course_code": dashboard_course.get("course_code"),
-                "current_grade": dashboard_course["current_grade"],
-                "letter": dashboard_course["letter_grade"],
+                "current_grade": cg,
+                "letter": GradeCalculator._to_letter(cg) if cg is not None else "N/A",
+                "gpa_points": GradeCalculator._to_gpa_points(cg) if cg is not None else None,
                 "graded_weight": dashboard_course["progress_pct"],
             })
         except Exception as exc:

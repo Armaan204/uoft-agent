@@ -94,6 +94,33 @@ class TestGetCachedGrades:
 
         assert result["fetched_at"] == "2024-11-01T15:00:00+00:00"
 
+    def test_letter_and_gpa_computed_from_current_grade_not_stored(self):
+        """Letter and GPA must be derived from current_grade, not the stored letter_grade.
+
+        The snapshot stores the *projected* letter (assumes 100% on ungraded),
+        which can be inflated relative to current_grade.
+        """
+        from api.agent.tools import _get_cached_grades
+        client = _make_quercus_client()
+
+        rows = [
+            {
+                "course_id": 1001,
+                "course_name": "Psychology",
+                "course_code": "PSYC38H3",
+                "current_grade": 84.28,
+                "letter_grade": "A",  # stored projected letter — wrong for 84.28%
+                "fetched_at": "2024-11-01T12:00:00+00:00",
+            },
+        ]
+
+        with patch("api.agent.tools.load_grades_snapshot", return_value=rows):
+            result = _get_cached_grades({}, client, user_id="user-1")
+
+        course = result["courses"][0]
+        assert course["letter"] == "A-"  # 84.28% → A- (80-84 threshold)
+        assert course["gpa_points"] == 3.7  # A- = 3.7, not 4.0
+
 
 # ── get_all_grades ────────────────────────────────────────────────────────────
 

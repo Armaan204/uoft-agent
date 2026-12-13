@@ -476,17 +476,19 @@ def _get_cached_grades(inp: dict, client: QuercusClient, user_id: str | int | No
         return {"error": "Cached grades require an authenticated user context"}
 
     snapshot_rows = load_grades_snapshot(user_id)
-    courses = [
-        {
+    courses = []
+    for row in (snapshot_rows or []):
+        grade = row.get("current_grade")
+        grade_f = float(grade) if grade is not None else None
+        courses.append({
             "course_id": row["course_id"],
             "course_name": row.get("course_name"),
             "course_code": row.get("course_code"),
-            "current_grade": row.get("current_grade"),
-            "letter": row.get("letter_grade"),
+            "current_grade": grade_f,
+            "letter": _calc._to_letter(grade_f) if grade_f is not None else "N/A",
+            "gpa_points": _calc._to_gpa_points(grade_f) if grade_f is not None else None,
             "graded_weight": None,
-        }
-        for row in snapshot_rows
-    ] if snapshot_rows else []
+        })
 
     manual = _manual_course_summaries(user_id)
     courses += manual
