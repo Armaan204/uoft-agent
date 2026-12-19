@@ -151,12 +151,13 @@ queryClient.setQueryData(['dashboard'], fresh)
             </svg>
           </div>
           <h2 className="dashboard-empty-title">No courses yet</h2>
-          <p className="dashboard-empty-desc">Add courses manually or connect Quercus to import them automatically.</p>
+          <p className="dashboard-empty-desc">Upload a syllabus and we'll extract your grade weights automatically.</p>
           <div className="dashboard-empty-actions">
-            <button type="button" className="btn-save" onClick={() => setAddCourseOpen(true)}>Add course manually</button>
+            <button type="button" className="btn-save" onClick={() => setAddCourseOpen(true)}>Upload your syllabus</button>
             <span className="dashboard-empty-or">or</span>
             <button type="button" className="btn-cancel" onClick={() => navigate('/onboarding')}>Connect Quercus</button>
           </div>
+          <Link to="/demo/dashboard" className="dashboard-empty-demo">See a demo first</Link>
         </div>
       )}
 

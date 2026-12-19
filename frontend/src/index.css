@@ -6741,6 +6741,17 @@ html[data-theme="light"] .app-content {
 .dashboard-empty-actions .btn-cancel:hover {
   opacity: 0.85;
 }
+.dashboard-empty-demo {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.dashboard-empty-demo:hover {
+  color: var(--accent);
+}
 
 /* Add course modal */
 .modal-overlay {
