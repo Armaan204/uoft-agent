@@ -67,6 +67,11 @@ _SESSION_PREFIX_RE = re.compile(
     r"^(\d{4}\s+(?:Fall|Winter|Summer))\s*-\s*(.+)$",
     re.IGNORECASE,
 )
+_EMBEDDED_STATUS_RE = re.compile(
+    r"\s+(Completed|In\s+Progress|Graduated|Suspended|Withdrawn|Transferred|Inactive)"
+    r"\s*-\s*(\d{4}\s+(?:Fall|Winter|Summer))\s*-\s*",
+    re.IGNORECASE,
+)
 
 
 # ===================================================================
@@ -338,6 +343,45 @@ def _is_structural_line(line: str) -> bool:
     )
 
 
+def _split_merged_programs(
+    program_name: str,
+    enrollment_period: str | None,
+    institution: str | None,
+) -> list[dict]:
+    """Split a program name that contains embedded status+session for additional programs.
+
+    pypdf sometimes extracts two (or more) adjacent program lines as a single line, e.g.:
+    "Certificate in X In Progress - 2026 Summer - Minor Program in Y"
+    This function detects boundaries and returns separate program dicts.
+    """
+    results: list[dict] = []
+    remaining = program_name
+
+    while True:
+        m = _EMBEDDED_STATUS_RE.search(remaining)
+        if not m:
+            break
+        first_name = remaining[: m.start()].strip()
+        status = re.sub(r"\s+", " ", m.group(1)).strip()
+        session = m.group(2).strip()
+        remaining = remaining[m.end():]
+
+        if not results:
+            results.append({"programName": first_name})
+        else:
+            results[-1]["programName"] = first_name
+
+        results.append({
+            "enrollmentPeriod": enrollment_period,
+            "institution": institution,
+            "enrollmentStatus": status,
+            "startSession": session,
+            "programName": remaining.strip(),
+        })
+
+    return results
+
+
 def _parse_programs(preamble_lines: list[str]) -> list[dict]:
     programs: list[dict] = []
 
@@ -388,6 +432,12 @@ def _parse_programs(preamble_lines: list[str]) -> list[dict]:
                 else:
                     program_name = rest
 
+                extra_programs = _split_merged_programs(
+                    program_name, enrollment_period, institution,
+                )
+                if extra_programs:
+                    program_name = extra_programs[0]["programName"]
+
                 programs.append(
                     {
                         "enrollmentPeriod": enrollment_period,
@@ -397,6 +447,7 @@ def _parse_programs(preamble_lines: list[str]) -> list[dict]:
                         "programName": program_name,
                     }
                 )
+                programs.extend(extra_programs[1:])
                 continue
 
         i += 1

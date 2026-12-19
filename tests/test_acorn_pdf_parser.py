@@ -15,6 +15,7 @@ from api.integrations.acorn_pdf_parser import (
     _parse_term_block,
     _handle_continuation,
     _extract_text,
+    _split_merged_programs,
 )
 
 
@@ -273,6 +274,67 @@ class TestParsePrograms:
         assert len(programs) == 1
         assert programs[0]["startSession"] is None
         assert programs[0]["programName"] == "Some Program Without Session"
+
+    def test_merged_programs_on_single_line(self):
+        """When pypdf merges two program lines into one, the parser should split them."""
+        lines = [
+            "2025 Fall-2026 Summer: University of Toronto Scarborough",
+            "In Progress - 2025 Fall - Certificate in Health Studies In Progress - 2026 Summer - Minor Program in Psychology",
+        ]
+        programs = _parse_programs(lines)
+        assert len(programs) == 2
+        assert programs[0]["programName"] == "Certificate in Health Studies"
+        assert programs[0]["enrollmentStatus"] == "In Progress"
+        assert programs[0]["startSession"] == "2025 Fall"
+        assert programs[1]["programName"] == "Minor Program in Psychology"
+        assert programs[1]["enrollmentStatus"] == "In Progress"
+        assert programs[1]["startSession"] == "2026 Summer"
+        assert programs[1]["institution"] == "University of Toronto Scarborough"
+
+    def test_merged_three_programs(self):
+        """Three programs concatenated into a single extracted line."""
+        lines = [
+            "2022 Fall-2027 Winter: University of Toronto Scarborough",
+            "In Progress - 2022 Fall - Specialist Program in Biology Completed - 2024 Winter - Minor Program in Chemistry In Progress - 2025 Fall - Minor Program in Statistics",
+        ]
+        programs = _parse_programs(lines)
+        assert len(programs) == 3
+        assert programs[0]["programName"] == "Specialist Program in Biology"
+        assert programs[1]["programName"] == "Minor Program in Chemistry"
+        assert programs[1]["enrollmentStatus"] == "Completed"
+        assert programs[2]["programName"] == "Minor Program in Statistics"
+        assert programs[2]["enrollmentStatus"] == "In Progress"
+
+    def test_no_merge_when_single_program(self):
+        """Normal single program should not be affected by the split logic."""
+        lines = [
+            "2022 Fall-2026 Winter: University of Toronto Scarborough",
+            "In Progress - 2023 Fall - Major Program in Computer Science",
+        ]
+        programs = _parse_programs(lines)
+        assert len(programs) == 1
+        assert programs[0]["programName"] == "Major Program in Computer Science"
+
+
+# ── _split_merged_programs ────────────────────────────────────────────────────
+
+class TestSplitMergedPrograms:
+    def test_no_split_needed(self):
+        result = _split_merged_programs("Major Program in CS", "2022 Fall-2026 Winter", "UTSC")
+        assert result == []
+
+    def test_splits_two_programs(self):
+        result = _split_merged_programs(
+            "Certificate in Health In Progress - 2026 Summer - Minor Program in Psychology",
+            "2025 Fall-2026 Summer",
+            "UTSC",
+        )
+        assert len(result) == 2
+        assert result[0]["programName"] == "Certificate in Health"
+        assert result[1]["programName"] == "Minor Program in Psychology"
+        assert result[1]["enrollmentStatus"] == "In Progress"
+        assert result[1]["startSession"] == "2026 Summer"
+        assert result[1]["institution"] == "UTSC"
 
 
 # ── parse_acorn_pdf (integration) ─────────────────────────────────────────────
