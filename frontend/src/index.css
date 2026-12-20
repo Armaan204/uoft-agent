@@ -1677,20 +1677,96 @@ html[data-theme="dark"] .token-tutorial-dont {
   color: var(--error, #dc3545);
 }
 
-.profile-delete-confirm {
-  color: #fff;
-  background: var(--error, #dc3545);
+.delete-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  animation: fadeIn 0.15s ease;
 }
 
-.profile-delete-confirm:hover:not(:disabled) {
+.delete-modal {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 28px 28px 24px;
+  max-width: 400px;
+  width: 90%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+}
+
+.delete-modal-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0 0 10px;
+}
+
+.delete-modal-desc {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  line-height: 1.55;
+  margin: 0 0 18px;
+}
+
+.delete-modal-label {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.delete-modal-input {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+  box-sizing: border-box;
+}
+
+.delete-modal-input:focus {
+  border-color: var(--error, #dc3545);
+}
+
+.delete-modal-error {
+  font-size: 0.78rem;
+  color: var(--error, #dc3545);
+  margin: 8px 0 0;
+}
+
+.delete-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.btn-delete-confirm {
+  padding: 8px 18px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #fff;
+  background: var(--error, #dc3545);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.btn-delete-confirm:hover:not(:disabled) {
   background: #a71d2a;
 }
 
-.profile-delete-error {
-  display: block;
-  padding: 4px 12px;
-  font-size: 0.75rem;
-  color: var(--error, #dc3545);
+.btn-delete-confirm:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .semester-row {

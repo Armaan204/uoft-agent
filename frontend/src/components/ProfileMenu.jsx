@@ -4,23 +4,29 @@ import { useTheme } from '../hooks/useTheme'
 
 export default function ProfileMenu({ displayName, initials, onLogout, onDeleteAccount, dropUp = false, showThemeToggle = false }) {
   const [open, setOpen] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const [deleteInput, setDeleteInput] = useState('')
   const [deleteError, setDeleteError] = useState(null)
+  const [deleting, setDeleting] = useState(false)
   const menuRef = useRef(null)
   const { isDark, toggleTheme } = useTheme()
 
   useEffect(() => {
     function handlePointer(event) {
-      if (!menuRef.current?.contains(event.target)) {
+      if (!menuRef.current?.contains(event.target) && !document.querySelector('.delete-modal-overlay')?.contains(event.target)) {
         setOpen(false)
-        setConfirmDelete(false)
       }
     }
 
     function handleEscape(event) {
       if (event.key === 'Escape') {
-        setOpen(false)
-        setConfirmDelete(false)
+        if (showDeleteModal) {
+          setShowDeleteModal(false)
+          setDeleteInput('')
+          setDeleteError(null)
+        } else {
+          setOpen(false)
+        }
       }
     }
 
@@ -30,7 +36,7 @@ export default function ProfileMenu({ displayName, initials, onLogout, onDeleteA
       document.removeEventListener('mousedown', handlePointer)
       document.removeEventListener('keydown', handleEscape)
     }
-  }, [])
+  }, [showDeleteModal])
 
   return (
     <div className="profile-menu" ref={menuRef}>
@@ -65,35 +71,68 @@ export default function ProfileMenu({ displayName, initials, onLogout, onDeleteA
             Log out
           </button>
           {onDeleteAccount && (
-            confirmDelete ? (
+            <button
+              className="profile-dropdown-item profile-delete-item"
+              type="button"
+              onClick={() => { setDeleteError(null); setDeleteInput(''); setShowDeleteModal(true); setOpen(false) }}
+            >
+              Delete account
+            </button>
+          )}
+        </div>
+      )}
+
+      {showDeleteModal && (
+        <div className="delete-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) { setShowDeleteModal(false); setDeleteInput(''); setDeleteError(null) } }}>
+          <div className="delete-modal">
+            <h3 className="delete-modal-title">Delete your account?</h3>
+            <p className="delete-modal-desc">
+              This will permanently erase all your data, including courses, grades, chat history, and ACORN imports. This action cannot be undone.
+            </p>
+            <label className="delete-modal-label" htmlFor="delete-confirm-input">
+              Type <strong>DELETE</strong> to confirm
+            </label>
+            <input
+              id="delete-confirm-input"
+              className="delete-modal-input"
+              type="text"
+              value={deleteInput}
+              onChange={(e) => setDeleteInput(e.target.value)}
+              placeholder="DELETE"
+              autoComplete="off"
+              autoFocus
+            />
+            {deleteError && <p className="delete-modal-error">{deleteError}</p>}
+            <div className="delete-modal-actions">
               <button
-                className="profile-dropdown-item profile-delete-confirm"
                 type="button"
+                className="btn-cancel"
+                onClick={() => { setShowDeleteModal(false); setDeleteInput(''); setDeleteError(null) }}
+                disabled={deleting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-delete-confirm"
+                disabled={deleteInput !== 'DELETE' || deleting}
                 onClick={async () => {
+                  setDeleting(true)
                   setDeleteError(null)
                   try {
                     await onDeleteAccount()
-                    setConfirmDelete(false)
-                    setOpen(false)
+                    setShowDeleteModal(false)
                   } catch (_err) {
                     setDeleteError('Failed to delete account. Please try again.')
-                    setConfirmDelete(false)
+                  } finally {
+                    setDeleting(false)
                   }
                 }}
               >
-                Confirm deletion
+                {deleting ? 'Deleting...' : 'Delete my account'}
               </button>
-            ) : (
-              <button
-                className="profile-dropdown-item profile-delete-item"
-                type="button"
-                onClick={() => { setDeleteError(null); setConfirmDelete(true) }}
-              >
-                Delete account
-              </button>
-            )
-          )}
-          {deleteError && <span className="profile-delete-error">{deleteError}</span>}
+            </div>
+          </div>
         </div>
       )}
     </div>
